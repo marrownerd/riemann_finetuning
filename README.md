@@ -1,71 +1,107 @@
 # ZO-Riemannian Fine-Tuning
 
-Исследовательский проект для самостоятельной реализации forward-only дообучения больших языковых моделей на фиксированных матричных многообразиях малого ранга.
+Проект реализует forward-only дообучение моделей с фиксированным малым рангом обновлений.
 
-Основа метода: статья **“Zeroth-Order Riemannian Optimization on Fixed-Rank Manifolds for LLM Fine-Tuning”** — https://arxiv.org/abs/2611.10792
+Метод основан на статье [Zeroth-Order Riemannian Optimization on Fixed-Rank Manifolds for LLM Fine-Tuning](https://arxiv.org/abs/2611.10792). Веса модели замораживаются, а дообучение выполняется в касательном пространстве fixed-rank матричного многообразия. Gradient не вычисляется обратным проходом: направление определяется по разности двух forward-pass.
 
-## Ключевые идеи статьи
+Реализованы алгоритмы ZO-RGD и ZO-RGD-S.
 
-- веса предобученной модели заморожены;
-- обновления представляются как матрицы фиксированного ранга;
-- градиент оценивается методами нулевого порядка по двум forward-pass на шаг;
-- касательная дельта нормируется в римановой геометрии;
-- новая точка возвращается на многообразие через усечённое SVD-retraction;
-- реализуются ZO-RGD и упрощённый ZO-RGD-S.
+## Принцип работы
 
-## Структура
+Для выбранных матричных параметров дополнение задаётся как матрица фиксированного ранга.
 
-- `src/riemannian_finetuning/manifolds/` — многообразия и retraction;
-- `src/riemannian_finetuning/estimators/` — касательные оценки нулевого порядка;
-- `src/riemannian_finetuning/optimizers/` — ZO-RGD и ZO-RGD-S;
-- `src/riemannian_finetuning/models/` — адаптация и загрузка моделей;
-- `src/riemannian_finetuning/data/` — датасеты и collators;
-- `src/riemannian_finetuning/utils/` — seed, logging и общая рутинa;
-- `configs/` — экспериментальные конфигурации;
-- `scripts/` — точки входа для обучения и оценки;
-- `tests/` — тесты геометрии и численной корректности;
-- `notebooks/` — прототипирование;
-- `experiments/` — артефакты запусков;
-- `references/` — статьи и заметки.
+На каждом шаге:
 
-## План реализации
+1. Выбирается случайное направление в евклидовом пространстве.
+2. Направление проектируется в касательное пространство fixed-rank многообразия.
+3. Выполняются два forward-pass: с положительным и отрицательным возмущением.
+4. По разности losses строится скалярная оценка нулевого порядка.
+5. Выполняется шаг ZO-RGD или ZO-RGD-S.
+6. Результат возвращается на многообразие через усечённое SVD.
 
-1. Зафиксировать параметризацию фиксированного ранга.
-2. Реализовать касательное пространство и евклидову метрику на множестве матриц фиксированного ранга.
-3. Реализовать усечённое SVD как retraction.
-4. Добавить Riemannian ZO-направление для двух forward-pass.
-5. Реализовать ZO-RGD и ZO-RGD-S.
-6. Подключить тестовые модели и датасеты.
-7. Сравнить память и качество с baseline LoRA/MeZO-подходами.
+## Структура проекта
 
-Проект пока содержит каркас и намеренно не содержит готовой реализации.
+- `src/riemannian_finetuning/manifolds` — fixed-rank manifold и retraction;
+- `src/riemannian_finetuning/estimators` — оценка нулевого порядка;
+- `src/riemannian_finetuning/optimizers` — ZO-RGD и ZO-RGD-S;
+- `src/riemannian_finetuning/models` — адаптер параметров модели;
+- `src/riemannian_finetuning/data` — загрузка и подготовка данных;
+- `scripts/train.py` — обучение;
+- `scripts/evaluate.py` — оценка;
+- `tests` — тесты геометрии и rank-инвариантов;
+- `configs/base.yaml` — базовые параметры;
+- `references/paper_notes.md` — краткие заметки по статье.
+
+## Установка
+
+Python-зависимости описаны в `pyproject.toml`.
+
+```bash
+python -m pip install -e .
+python -m pip install torch transformers datasets accelerate pyyaml pytest
+```
 
 ## Быстрый запуск
 
-Тестовая модель: `google/bert_uncased_L-2_H-128_A-2` на SST-2. Это маленькая Encoder-модель, удобная для CPU smoke-test и проверки forward-only loop.
+Для проверки используется `google/bert_uncased_L-2_H-128_A-2` и задача SST-2.
 
 ```bash
-.conda/bin/python scripts/train.py --method zo-rgd-s --rank 2 --steps 100 --batch-size 8
-.conda/bin/python scripts/evaluate.py --checkpoint experiments/run
+python scripts/train.py \
+  --method zo-rgd-s \
+  --rank 2 \
+  --steps 100 \
+  --batch-size 8 \
+  --output experiments/run
+
+python scripts/evaluate.py --checkpoint experiments/run
 ```
 
-Сравнение с ZO-RGD:
+ZO-RGD можно запустить так:
 
 ```bash
-.conda/bin/python scripts/train.py --method zo-rgd --rank 4 --steps 100 --batch-size 8 --output experiments/zo-rgd
+python scripts/train.py \
+  --method zo-rgd \
+  --rank 4 \
+  --steps 100 \
+  --batch-size 8 \
+  --output experiments/zo-rgd
 ```
 
-## Проверка реализации
+Основные параметры:
+
+- `--rank` — ранг обновления;
+- `--learning-rate` — learning rate;
+- `--epsilon` — радиус finite-difference возмущения;
+- `--beta` — коэффициент сглаживания для ZO-RGD-S;
+- `--steps` — число шагов;
+- `--batch-size` — размер batch;
+- `--seed` — random seed;
+- `--model` — Hugging Face model ID;
+- `--task` — название задачи датасета GLUE.
+
+## Тесты
 
 ```bash
-.conda/bin/python -m pytest -q
+python -m pytest -q
 ```
 
-Реализация содержит:
+Тесты проверяют касательное проектирование, сохранение ранга после retraction и норму tangent-направления.
 
-- касательное проектирование fixed-rank матрицы;
-- нормированную tangent ZO-направляющую;
-- rank-r truncated-SVD retraction;
-- ZO-RGD и ZO-RGD-S;
-- forward-only адаптер для 2D Linear/Embedding параметров и 1D biases/norm parameters;
-- SST-2 train/evaluate скрипты.
+## Подходящие задачи
+
+Метод удобен для задач с замороженным pretrained backbone и ограниченным объёмом GPU-памяти:
+
+- SST-2 и другие задачи классификации;
+- RTE и BoolQ;
+- extractive QA, например SQuAD;
+- текстовые задачи encoder-моделей;
+- генеративные задачи decoder-моделей.
+
+Для первого запуска достаточно SST-2 или RTE. Для проверки качества и стабильности можно затем перейти к SQuAD или другой QA-задаче.
+
+Предлагаемый порядок тестирования:
+
+1. `google/bert_uncased_L-2_H-128_A-2` + SST-2;
+2. `distilbert-base-uncased` + RTE или SST-2;
+3. `Qwen2.5-0.5B` + BoolQ/SQuAD;
+4. Более крупные модели только после проверки первых конфигураций.
