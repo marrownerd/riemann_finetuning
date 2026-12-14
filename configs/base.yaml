@@ -1,8 +1,7 @@
 seed: 42
 
 model:
-  name: "google/bert_uncased_L-2_H-128_A-2"
-  task: "sst2"
+  name: "Helsinki-NLP/opus-mt-en-de"
 
 method:
   name: "zo-rgd-s"
@@ -13,8 +12,8 @@ method:
   steps: 100
 
 train:
-  batch_size: 8
-  max_length: 128
+  batch_size: 4
+  max_length: 64
 
 logging:
   every: 10

@@ -9,18 +9,23 @@ sys.path.insert(0, str(ROOT / "src"))
 import argparse
 
 import torch
-from datasets import load_dataset
-from transformers import AutoModelForSequenceClassification, AutoTokenizer
+from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
 
 from riemannian_finetuning.models.forward_only import ForwardOnlyAdapter
+
+
+DEMO_TEXTS = [
+    "Hello, how are you?",
+    "This project demonstrates Riemannian optimization.",
+    "Thank you for your attention.",
+]
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("--checkpoint", required=True)
-    parser.add_argument("--split", default="validation")
-    parser.add_argument("--batch-size", type=int, default=32)
-    parser.add_argument("--max-length", type=int, default=128)
+    parser.add_argument("--text", action="append", help="English text to translate; repeat this option for several sentences")
+    parser.add_argument("--max-length", type=int, default=64)
     return parser.parse_args()
 
 
@@ -28,32 +33,30 @@ def main() -> None:
     args = parse_args()
     checkpoint = args.checkpoint
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = AutoModelForSequenceClassification.from_pretrained(f"{checkpoint}/model").to(device)
+
+    model = AutoModelForSeq2SeqLM.from_pretrained(f"{checkpoint}/model").to(device)
     tokenizer = AutoTokenizer.from_pretrained(f"{checkpoint}/model")
     adapter_state = torch.load(f"{checkpoint}/adapter.pt", map_location="cpu", weights_only=True)
     adapter = ForwardOnlyAdapter(model, rank=int(adapter_state["rank"]))
     adapter.load_state_dict(adapter_state)
 
-    dataset = load_dataset("nyu-mll/glue", "sst2", split=args.split)
-    correct = 0
-    total = 0
+    texts = args.text if args.text else DEMO_TEXTS
     model.eval()
+    encoded = tokenizer(
+        texts,
+        padding=True,
+        truncation=True,
+        max_length=args.max_length,
+        return_tensors="pt",
+    ).to(device)
+
     with torch.no_grad():
-        for start in range(0, len(dataset), args.batch_size):
-            rows = [dataset[index] for index in range(start, min(start + args.batch_size, len(dataset)))]
-            encoded = tokenizer(
-                [row["sentence"] for row in rows],
-                padding=True,
-                truncation=True,
-                max_length=args.max_length,
-                return_tensors="pt",
-            )
-            batch = {name: tensor.to(device) for name, tensor in encoded.items()}
-            labels = torch.tensor([row["label"] for row in rows], device=device)
-            predictions = model(**batch).logits.argmax(dim=-1)
-            correct += int((predictions == labels).sum().item())
-            total += labels.numel()
-    print(f"accuracy={correct / total:.4f} ({correct}/{total})")
+        generated = model.generate(**encoded, max_new_tokens=args.max_length)
+
+    translations = tokenizer.batch_decode(generated, skip_special_tokens=True)
+    for source, translation in zip(texts, translations):
+        print(f"EN: {source}")
+        print(f"DE: {translation}")
 
 
 if __name__ == "__main__":
