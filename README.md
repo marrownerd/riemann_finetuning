@@ -2,7 +2,7 @@
 
 forward-only дообучение моделей с фиксированным малым рангом изменений весов.
 
-в этом проекте используется метод zeroth-order riemannian optimization для дообучения компактной seq2seq-модели перевода с английского на немецкий. основная цель демонстрации состоит в том, чтобы показать работу fixed-rank обновлений весов и forward-only оптимизации на небольшой и понятной модели.
+в этом проекте используется метод zeroth-order riemannian optimization для дообучения компактной модели перевода с английского на немецкий.
 
 ссылка на статью: [zeroth-order riemannian optimization on fixed-rank manifolds for llm fine-tuning](https://arxiv.org/abs/2611.10792).
 
